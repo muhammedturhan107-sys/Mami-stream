@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,14 +23,40 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Projeyi bul ve derle
+      - name: Kaynak zip ise ac
+        shell: bash
+        run: |
+          if [ -z "$(find . -name settings.gradle.kts -not -path './.git/*' | head -n 1)" ]; then
+            unzip -q MAMI-GAME-STREAM-kaynak.zip -d src_extracted
+          fi
+
+      - name: Derle
+        shell: bash
         run: |
           DIR=$(dirname "$(find . -name settings.gradle.kts -not -path './.git/*' | head -n 1)")
-          echo "Proje klasörü: $DIR"
           cd "$DIR"
-          gradle :app:assembleDebug --stacktrace
+          gradle :app:assembleDebug --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
           mkdir -p "$GITHUB_WORKSPACE/out"
           cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/out/MAMI-GAME-STREAM.apk"
+
+      - name: Gunlugu build-log dalina yaz
+        if: always()
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          if [ -f build.log ]; then
+            (grep -nE "^e: |error:|FAILED|What went wrong|Execution failed|BUILD " build.log | head -n 80; echo "-----"; tail -n 120 build.log) > /tmp/build-log.txt
+          else
+            echo "build.log olusmadi" > /tmp/build-log.txt
+          fi
+          git config user.name "build-bot"
+          git config user.email "build-bot@users.noreply.github.com"
+          git checkout --orphan build-log
+          git rm -rf . > /dev/null 2>&1 || true
+          cp /tmp/build-log.txt build-log.txt
+          git add build-log.txt
+          git commit -m "Derleme gunlugu" > /dev/null
+          git push -f origin build-log
 
       - uses: actions/upload-artifact@v4
         with:
